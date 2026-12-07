@@ -72,13 +72,12 @@ jobs:
 
       # ------------------------------------------------------------------------
       # STEP 5: Run automated unit & live GUI tests with screen recording
-      # Launches the actual QuickMark window, interacts with buttons, takes
-      # step-by-step PNG screenshots, records MP4 + GIF, and writes an inline
-      # visual report to $GITHUB_STEP_SUMMARY so you can watch it right in GitHub!
+      # Uses a PowerShell verbatim here-string (@' ... '@) piped to Python so
+      # quotes never get mangled by shell escaping.
       # ------------------------------------------------------------------------
       - name: Run GUI tests with inline video/GIF & screenshots
         run: |
-          python -c "
+          @'
           import os, re, time, base64, tempfile, shutil, threading
           import tkinter as tk
           import mss
@@ -88,27 +87,27 @@ jobs:
           import app
 
           # Create folder to store test screenshots, GIF, and MP4 video recording
-          os.makedirs('test_artifacts', exist_ok=True)
+          os.makedirs("test_artifacts", exist_ok=True)
 
           # --- PART A: Unit assertions for localization, transliteration & icon ---
-          assert 'en' in app.TRANSLATIONS and 'ru' in app.TRANSLATIONS, 'Missing EN or RU dictionary!'
-          assert app.TRANSLATIONS['en'].keys() == app.TRANSLATIONS['ru'].keys(), 'Mismatch in translation keys!'
-          assert app.sanitize_filename('Тестовый скриншот 2026.PNG') == 'Testovyy-skrinshot-2026.png'
-          assert app.sanitize_filename('   ') == 'image'
+          assert "en" in app.TRANSLATIONS and "ru" in app.TRANSLATIONS, "Missing EN or RU dictionary!"
+          assert app.TRANSLATIONS["en"].keys() == app.TRANSLATIONS["ru"].keys(), "Mismatch in translation keys!"
+          assert app.sanitize_filename("Тестовый скриншот 2026.PNG") == "Testovyy-skrinshot-2026.png"
+          assert app.sanitize_filename("   ") == "image"
 
           tmp_dir = tempfile.mkdtemp()
           try:
-              ico_file = os.path.join(tmp_dir, 'test_icon.ico')
+              ico_file = os.path.join(tmp_dir, "test_icon.ico")
               app.generate_quickmark_ico(ico_file)
-              assert os.path.exists(ico_file) and os.path.getsize(ico_file) > 100, 'Icon generation failed!'
+              assert os.path.exists(ico_file) and os.path.getsize(ico_file) > 100, "Icon generation failed!"
 
               # Create sample files with spaces in a temporary directory
-              f1 = os.path.join(tmp_dir, 'my test file 01.txt')
-              f2 = os.path.join(tmp_dir, 'screenshot final 02.png')
-              f3 = os.path.join(tmp_dir, 'already_clean.txt')
+              f1 = os.path.join(tmp_dir, "my test file 01.txt")
+              f2 = os.path.join(tmp_dir, "screenshot final 02.png")
+              f3 = os.path.join(tmp_dir, "already_clean.txt")
               for p in (f1, f2, f3):
-                  with open(p, 'w') as fp:
-                      fp.write('sample')
+                  with open(p, "w", encoding="utf-8") as fp:
+                      fp.write("sample")
 
               # --- PART B: Live GUI test + background MP4 & GIF screen recorder ---
               recording = True
@@ -118,7 +117,7 @@ jobs:
               def capture_window_or_screen(sct, root_widget):
                   monitor = sct.monitors[1]
                   img = sct.grab(monitor)
-                  pil_img = Image.frombytes('RGB', img.size, img.bgra, 'raw', 'BGRX')
+                  pil_img = Image.frombytes("RGB", img.size, img.bgra, "raw", "BGRX")
                   try:
                       # Crop closely around the QuickMark window if visible on screen
                       root_widget.update_idletasks()
@@ -148,14 +147,14 @@ jobs:
               def save_screenshot(filename):
                   with mss.mss() as sct:
                       pil_img = capture_window_or_screen(sct, root)
-                      pil_img.save(os.path.join('test_artifacts', filename), format='PNG')
+                      pil_img.save(os.path.join("test_artifacts", filename), format="PNG")
 
               # Launch the real QuickMark Tkinter window
               root = tk.Tk()
               gui = app.QuickMarkApp(root)
-              root.geometry('920x710+80+50')
+              root.geometry("920x710+80+50")
               root.lift()
-              root.attributes('-topmost', True)
+              root.attributes("-topmost", True)
               root.update()
 
               rec_thread = threading.Thread(target=record_screen, daemon=True)
@@ -163,30 +162,30 @@ jobs:
 
               def run_gui_scenario():
                   # Step 1: Capture initial English UI
-                  save_screenshot('01_initial_en.png')
+                  save_screenshot("01_initial_en.png")
 
                   # Step 2: Click language toggle button (EN -> RU)
                   root.after(1100, lambda: (
                       gui.btn_lang.invoke(),
                       root.update(),
-                      save_screenshot('02_switched_ru.png')
+                      save_screenshot("02_switched_ru.png")
                   ))
 
                   # Step 3: Trigger folder renaming flow on our temporary folder
                   def execute_rename_test():
                       gui.selected_folder = tmp_dir
-                      gui.selection_mode = 'folder'
-                      gui.selection_lbl.configure(text=gui.t('sel_folder', folder=tmp_dir))
+                      gui.selection_mode = "folder"
+                      gui.selection_lbl.configure(text=gui.t("sel_folder", folder=tmp_dir))
                       gui._run_rename_in_thread(tmp_dir)
 
                   root.after(2300, execute_rename_test)
 
                   # Step 4: Verify renamed files, capture completion banner screenshot & close
                   def finish_and_verify():
-                      assert os.path.exists(os.path.join(tmp_dir, 'my_test_file_01.txt')), 'File 1 was not renamed!'
-                      assert os.path.exists(os.path.join(tmp_dir, 'screenshot_final_02.png')), 'File 2 was not renamed!'
-                      assert os.path.exists(f3), 'Clean file should remain untouched!'
-                      save_screenshot('03_rename_completed.png')
+                      assert os.path.exists(os.path.join(tmp_dir, "my_test_file_01.txt")), "File 1 was not renamed!"
+                      assert os.path.exists(os.path.join(tmp_dir, "screenshot_final_02.png")), "File 2 was not renamed!"
+                      assert os.path.exists(f3), "Clean file should remain untouched!"
+                      save_screenshot("03_rename_completed.png")
                       root.after(900, root.destroy)
 
                   root.after(4300, finish_and_verify)
@@ -198,11 +197,11 @@ jobs:
               recording = False
               rec_thread.join(timeout=2)
 
-              video_path = os.path.join('test_artifacts', 'quickmark_gui_test.mp4')
-              gif_path = os.path.join('test_artifacts', 'quickmark_gui_test.gif')
+              video_path = os.path.join("test_artifacts", "quickmark_gui_test.mp4")
+              gif_path = os.path.join("test_artifacts", "quickmark_gui_test.gif")
 
               if frames_mp4:
-                  imageio.mimsave(video_path, frames_mp4, fps=6, codec='libx264', quality=7)
+                  imageio.mimsave(video_path, frames_mp4, fps=6, codec="libx264", quality=7)
               if frames_gif:
                   frames_gif[0].save(
                       gif_path,
@@ -214,42 +213,43 @@ jobs:
                   )
 
               # --- PART C: Render inline playback + screenshots right inside GitHub Summary ---
-              summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+              summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
               if summary_path:
                   def img_to_data_uri(path, mime):
-                      with open(path, 'rb') as f:
-                          return f'data:{mime};base64,' + base64.b64encode(f.read()).decode('ascii')
+                      with open(path, "rb") as f:
+                          return f"data:{mime};base64," + base64.b64encode(f.read()).decode("ascii")
 
-                  with open(summary_path, 'a', encoding='utf-8') as sf:
-                      sf.write('# QuickMark GUI Visual Test Report\n\n')
-                      sf.write('All unit assertions and live GUI interactions passed! ')
-                      sf.write('*(Full-resolution `.mp4` and `.png` files are also downloadable in **Artifacts** below.)*\n\n')
+                  with open(summary_path, "a", encoding="utf-8") as sf:
+                      sf.write("# QuickMark GUI Visual Test Report\n\n")
+                      sf.write("All unit assertions and live GUI interactions passed! ")
+                      sf.write("*(Full-resolution `.mp4` and `.png` files are also downloadable in **Artifacts** below.)*\n\n")
 
                       if os.path.exists(gif_path):
-                          sf.write('## Live Test Recording (Screen Replay)\n\n')
-                          sf.write(f'![QuickMark Live Test Replay]({img_to_data_uri(gif_path, \"image/gif\")})\n\n')
+                          gif_uri = img_to_data_uri(gif_path, "image/gif")
+                          sf.write("## Live Test Recording (Screen Replay)\n\n")
+                          sf.write(f"![QuickMark Live Test Replay]({gif_uri})\n\n")
 
-                      sf.write('## Step-by-Step Screenshots\n\n')
+                      sf.write("## Step-by-Step Screenshots\n\n")
                       steps_info = [
-                          ('01_initial_en.png', 'Step 1: Initial Launch (English UI)'),
-                          ('02_switched_ru.png', 'Step 2: Language Switch (EN -> RU)'),
-                          ('03_rename_completed.png', 'Step 3: Batch Rename Completed & Action Buttons')
+                          ("01_initial_en.png", "Step 1: Initial Launch (English UI)"),
+                          ("02_switched_ru.png", "Step 2: Language Switch (EN -> RU)"),
+                          ("03_rename_completed.png", "Step 3: Batch Rename Completed & Action Buttons")
                       ]
                       for fname, caption in steps_info:
-                          fpath = os.path.join('test_artifacts', fname)
+                          fpath = os.path.join("test_artifacts", fname)
                           if os.path.exists(fpath):
-                              # Resize screenshot slightly for clean inline rendering
                               im = Image.open(fpath)
                               im.thumbnail((680, 680))
-                              thumb_path = os.path.join('test_artifacts', 'thumb_' + fname)
-                              im.save(thumb_path, format='PNG', optimize=True)
-                              sf.write(f'### {caption}\n\n')
-                              sf.write(f'![{caption}]({img_to_data_uri(thumb_path, \"image/png\")})\n\n')
+                              thumb_path = os.path.join("test_artifacts", "thumb_" + fname)
+                              im.save(thumb_path, format="PNG", optimize=True)
+                              png_uri = img_to_data_uri(thumb_path, "image/png")
+                              sf.write(f"### {caption}\n\n")
+                              sf.write(f"![{caption}]({png_uri})\n\n")
 
-              print('ALL UNIT AND VISUAL GUI TESTS PASSED SUCCESSFULLY!')
+              print("ALL UNIT AND VISUAL GUI TESTS PASSED SUCCESSFULLY!")
           finally:
               shutil.rmtree(tmp_dir, ignore_errors=True)
-          "
+          '@ | python -
 
       # ------------------------------------------------------------------------
       # STEP 6: Upload test video (.mp4), GIF, and step screenshots (.png)
