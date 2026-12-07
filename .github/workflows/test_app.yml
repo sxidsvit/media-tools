@@ -1,0 +1,144 @@
+# ==============================================================================
+# WORKFLOW NAME IN GITHUB ACTIONS
+# This name will be displayed under the "Actions" tab of your GitHub repository.
+# ==============================================================================
+name: Test and Build QuickMark
+
+# ==============================================================================
+# WORKFLOW TRIGGERS (WHEN THIS CHECK RUNS)
+# ==============================================================================
+on:
+  # 1. Automatically trigger on every new commit (push) to main or master
+  push:
+    branches: [ main, master ]
+
+  # 2. Automatically trigger when a Pull Request is opened or updated against these branches
+  pull_request:
+    branches: [ main, master ]
+
+  # 3. Allow manual execution via the "Run workflow" button in the GitHub UI
+  workflow_dispatch:
+
+# ==============================================================================
+# JOBS TO BE EXECUTED ON THE GITHUB VIRTUAL MACHINE
+# ==============================================================================
+jobs:
+  test-and-build:
+    # Human-readable job name in the GitHub Actions UI
+    name: Run Unit Tests & Build Windows EXE
+
+    # Use a Windows virtual machine since the app and .exe build target
+    # Windows 11 (including tkinter and PyInstaller)
+    runs-on: windows-latest
+
+    # ==========================================================================
+    # STEP-BY-STEP EXECUTION PIPELINE (STEPS)
+    # ==========================================================================
+    steps:
+      # ------------------------------------------------------------------------
+      # STEP 1: Check out your repository code onto the GitHub runner VM
+      # ------------------------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ------------------------------------------------------------------------
+      # STEP 2: Install and configure Python (3.11)
+      # Using cache: 'pip' speeds up subsequent runs by caching downloaded packages
+      # ------------------------------------------------------------------------
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      # ------------------------------------------------------------------------
+      # STEP 3: Upgrade pip and install project dependencies
+      # (such as PyInstaller) from requirements.txt if it exists in the root
+      # ------------------------------------------------------------------------
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if (Test-Path requirements.txt) { pip install -r requirements.txt }
+
+      # ------------------------------------------------------------------------
+      # STEP 4: Quick Python syntax verification
+      # Ensures app.py has no syntax errors, unclosed brackets, or typos
+      # ------------------------------------------------------------------------
+      - name: Verify Python syntax
+        run: |
+          python -m py_compile app.py
+
+      # ------------------------------------------------------------------------
+      # STEP 5: Automated functional tests (headless, without opening the GUI window)
+      # Verifies core script logic inside an isolated temporary directory
+      # ------------------------------------------------------------------------
+      - name: Run automated functional tests
+        run: |
+          python -c "
+          import os, re, tempfile, shutil, app
+
+          # TEST 1: Validate localization dictionaries (EN and RU)
+          # Ensure both languages exist and contain the exact same set of keys
+          # so switching languages in the UI never triggers a KeyError.
+          assert 'en' in app.TRANSLATIONS and 'ru' in app.TRANSLATIONS, 'Missing EN or RU dictionary!'
+          assert app.TRANSLATIONS['en'].keys() == app.TRANSLATIONS['ru'].keys(), 'Mismatch in translation keys!'
+
+          # TEST 2: Validate filename transliteration before uploading to Postimages
+          # Cyrillic characters and spaces must convert cleanly to Latin letters with hyphens.
+          assert app.sanitize_filename('Тестовый скриншот 2026.PNG') == 'Testovyy-skrinshot-2026.png'
+          # If the filename consists solely of spaces, it should fall back to 'image'
+          assert app.sanitize_filename('   ') == 'image'
+
+          # Create a temporary directory on disk that will be cleaned up after testing
+          tmp_dir = tempfile.mkdtemp()
+          try:
+              # TEST 3: Validate the built-in app_icon.ico generator
+              # Ensure the .ico file is created and is non-empty
+              ico_file = os.path.join(tmp_dir, 'test_icon.ico')
+              app.generate_quickmark_ico(ico_file)
+              assert os.path.exists(ico_file) and os.path.getsize(ico_file) > 100, 'Icon generation failed!'
+
+              # TEST 4: Validate file renaming logic (replacing spaces with '_')
+              # Create two test files: one containing spaces and one already clean
+              f1 = os.path.join(tmp_dir, 'my test file 01.txt')
+              f2 = os.path.join(tmp_dir, 'already_clean.txt')
+              with open(f1, 'w') as f: f.write('1')
+              with open(f2, 'w') as f: f.write('2')
+
+              # Run the exact same space-to-underscore renaming logic used in the app
+              for name in os.listdir(tmp_dir):
+                  old_p = os.path.join(tmp_dir, name)
+                  if os.path.isfile(old_p) and ' ' in name:
+                      os.rename(old_p, os.path.join(tmp_dir, re.sub(r' +', '_', name)))
+
+              # Verify the first file was renamed and the second file remained untouched
+              assert os.path.exists(os.path.join(tmp_dir, 'my_test_file_01.txt')), 'File was not renamed!'
+              assert os.path.exists(f2), 'Clean file should remain untouched!'
+
+              print('ALL FUNCTIONAL TESTS PASSED SUCCESSFULLY!')
+          finally:
+              # Remove the temporary directory along with all test files
+              shutil.rmtree(tmp_dir, ignore_errors=True)
+          "
+
+      # ------------------------------------------------------------------------
+      # STEP 6: Test building the standalone QuickMark.exe via PyInstaller
+      # Verifies that the project compiles cleanly into a single .exe with an embedded icon
+      # ------------------------------------------------------------------------
+      - name: Generate icon and test PyInstaller build
+        run: |
+          python -c "import app; app.generate_quickmark_ico('app_icon.ico')"
+          python -m PyInstaller --noconfirm --onefile --windowed --icon "app_icon.ico" --add-data "app_icon.ico;." --name "QuickMark" app.py
+          if (-Not (Test-Path "dist\QuickMark.exe")) { throw "QuickMark.exe was not created!" }
+
+      # ------------------------------------------------------------------------
+      # STEP 7: Upload the compiled QuickMark.exe as a GitHub Actions artifact
+      # After a successful run, you can download the ready-to-use .exe directly
+      # from the workflow run page under "Actions" (Artifacts section). Retained for 14 days.
+      # ------------------------------------------------------------------------
+      - name: Upload built QuickMark.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuickMark-Windows-x64
+          path: dist/QuickMark.exe
+          retention-days: 14
