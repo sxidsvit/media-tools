@@ -7,7 +7,7 @@ The interface supports instant switching between **English** (default) and **Rus
 ---
 
 <p align="center">
-  <img src="/demo.gif" alt="Демонстрация работы QuickMark" width="700" />
+  <img src="/demo.gif" alt="QuickMark Demo" width="700" />
 </p>
 
 ---
@@ -33,7 +33,7 @@ The interface supports instant switching between **English** (default) and **Rus
 
 ## How QuickMark Works End-to-End
 
-[![How QuickMark Works End-to-End](./infographics/How_QuickMark_Works_End-to-End.jpg)
+![How QuickMark Works End-to-End](./infographics/How_QuickMark_Works_End-to-End.jpg)
 
 1. **Select Folder or Images** — Choose a directory for filename cleanup or pick image files for hosting.
 2. **Process Batch** — Replace spaces with underscores (`_`) or upload selected images to Postimages.
@@ -44,7 +44,7 @@ The interface supports instant switching between **English** (default) and **Rus
 
 ## Project Structure
 
-[![MediaTools Project Structure](./infographics/MediaTools_Project_Structure.jpg)
+![MediaTools Project Structure](./infographics/MediaTools_Project_Structure.jpg)
 
 | File | Purpose |
 | :--- | :--- |
@@ -53,6 +53,7 @@ The interface supports instant switching between **English** (default) and **Rus
 | `build_exe.bat` | Windows build script that automates dependency setup and packages `app.py` with `app_icon.ico` into `QuickMark.exe` via PyInstaller. |
 | `QuickMark.exe` | Standalone Windows 11 executable ready to run directly without launching a terminal or Python script manually. |
 | `requirements.txt` | Lists Python package dependencies required to run or build the application. |
+| `.github/workflows/test_app.yml` | GitHub Actions CI workflow that automatically tests the Python script, validates localization & logic, and builds `QuickMark.exe` on every commit. |
 
 ---
 
@@ -66,5 +67,27 @@ The interface supports instant switching between **English** (default) and **Rus
 ### Option 2: Build from Source
 1. Clone the repository:
    ```bash
-   git clone [https://github.com/](https://github.com/)<your-username>/quickmark.git
-   cd quickmark
+   git clone https://github.com/sxidsvit/media-tools.git
+   cd media-tools
+   ```
+2. Install dependencies from `requirements.txt`:
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. Run `build_exe.bat` to build the executable using `app.py` and `app_icon.ico`.
+
+---
+
+## Automated Testing & CI (GitHub Actions)
+
+This repository includes an automated continuous integration workflow located at:
+
+- **Workflow file:** [`.github/workflows/test_app.yml`](.github/workflows/test_app.yml)
+
+### What the CI Workflow Does:
+- **Triggers automatically** on every `push` or `pull_request` to the `main` / `master` branch (and can also be triggered manually via **Actions → Run workflow**).
+- **Runs functional tests** in a Windows runner environment (`windows-latest`):
+  - Verifies Python syntax (`py_compile`).
+  - Validates `EN` and `RU` translation dictionary keys.
+  - Tests Cyrillic filename transliteration (`sanitize_filename`), `.ico` icon generation, and space-to-underscore file renaming.
+- **Builds & publishes a test binary:** Compiles `QuickMark.exe` via PyInstaller and uploads it as a downloadable artifact (`QuickMark-Windows-x64`) in the **Actions** tab.
