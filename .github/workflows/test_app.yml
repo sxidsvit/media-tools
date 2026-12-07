@@ -38,222 +38,222 @@ jobs:
       - name: Run GUI tests and generate browser-viewable visual report
         run: |
           @'
-import os, re, time, datetime, tempfile, shutil, threading
-import tkinter as tk
-import mss
-import numpy as np
-import imageio.v2 as imageio
-from PIL import Image
-import app
+          import os, re, time, datetime, tempfile, shutil, threading
+          import tkinter as tk
+          import mss
+          import numpy as np
+          import imageio.v2 as imageio
+          from PIL import Image
+          import app
 
-os.makedirs("test_artifacts", exist_ok=True)
+          os.makedirs("test_artifacts", exist_ok=True)
 
-assert "en" in app.TRANSLATIONS and "ru" in app.TRANSLATIONS, "Missing EN or RU dictionary!"
-assert app.TRANSLATIONS["en"].keys() == app.TRANSLATIONS["ru"].keys(), "Mismatch in translation keys!"
-assert app.sanitize_filename("Тестовый скриншот 2026.PNG") == "Testovyy-skrinshot-2026.png"
-assert app.sanitize_filename("   ") == "image"
+          assert "en" in app.TRANSLATIONS and "ru" in app.TRANSLATIONS, "Missing EN or RU dictionary!"
+          assert app.TRANSLATIONS["en"].keys() == app.TRANSLATIONS["ru"].keys(), "Mismatch in translation keys!"
+          assert app.sanitize_filename("Тестовый скриншот 2026.PNG") == "Testovyy-skrinshot-2026.png"
+          assert app.sanitize_filename("   ") == "image"
 
-tmp_dir = tempfile.mkdtemp()
-try:
-    ico_file = os.path.join(tmp_dir, "test_icon.ico")
-    app.generate_quickmark_ico(ico_file)
-    assert os.path.exists(ico_file) and os.path.getsize(ico_file) > 100, "Icon generation failed!"
+          tmp_dir = tempfile.mkdtemp()
+          try:
+              ico_file = os.path.join(tmp_dir, "test_icon.ico")
+              app.generate_quickmark_ico(ico_file)
+              assert os.path.exists(ico_file) and os.path.getsize(ico_file) > 100, "Icon generation failed!"
 
-    f1 = os.path.join(tmp_dir, "my test file 01.txt")
-    f2 = os.path.join(tmp_dir, "screenshot final 02.png")
-    f3 = os.path.join(tmp_dir, "already_clean.txt")
-    for p in (f1, f2, f3):
-        with open(p, "w", encoding="utf-8") as fp:
-            fp.write("sample")
+              f1 = os.path.join(tmp_dir, "my test file 01.txt")
+              f2 = os.path.join(tmp_dir, "screenshot final 02.png")
+              f3 = os.path.join(tmp_dir, "already_clean.txt")
+              for p in (f1, f2, f3):
+                  with open(p, "w", encoding="utf-8") as fp:
+                      fp.write("sample")
 
-    recording = True
-    frames_mp4 = []
-    target_w, target_h = 960, 768
+              recording = True
+              frames_mp4 = []
+              target_w, target_h = 960, 768
 
-    def capture_window_or_screen(sct, root_widget):
-        monitor = sct.monitors[1]
-        img = sct.grab(monitor)
-        pil_img = Image.frombytes("RGB", img.size, img.bgra, "raw", "BGRX")
-        try:
-            root_widget.update_idletasks()
-            x = max(0, root_widget.winfo_rootx() - 16)
-            y = max(0, root_widget.winfo_rooty() - 40)
-            w = root_widget.winfo_width() + 32
-            h = root_widget.winfo_height() + 56
-            if w > 200 and h > 200:
-                pil_img = pil_img.crop((x, y, min(pil_img.width, x + w), min(pil_img.height, y + h)))
-        except Exception:
-            pass
-        return pil_img
+              def capture_window_or_screen(sct, root_widget):
+                  monitor = sct.monitors[1]
+                  img = sct.grab(monitor)
+                  pil_img = Image.frombytes("RGB", img.size, img.bgra, "raw", "BGRX")
+                  try:
+                      root_widget.update_idletasks()
+                      x = max(0, root_widget.winfo_rootx() - 16)
+                      y = max(0, root_widget.winfo_rooty() - 40)
+                      w = root_widget.winfo_width() + 32
+                      h = root_widget.winfo_height() + 56
+                      if w > 200 and h > 200:
+                          pil_img = pil_img.crop((x, y, min(pil_img.width, x + w), min(pil_img.height, y + h)))
+                  except Exception:
+                      pass
+                  return pil_img
 
-    def fit_to_canvas(pil_img, cw, ch):
-        copy_img = pil_img.copy()
-        copy_img.thumbnail((cw, ch), Image.Resampling.LANCZOS)
-        canvas = Image.new("RGB", (cw, ch), (7, 9, 19))
-        offset_x = (cw - copy_img.width) // 2
-        offset_y = (ch - copy_img.height) // 2
-        canvas.paste(copy_img, (offset_x, offset_y))
-        return canvas
+              def fit_to_canvas(pil_img, cw, ch):
+                  copy_img = pil_img.copy()
+                  copy_img.thumbnail((cw, ch), Image.Resampling.LANCZOS)
+                  canvas = Image.new("RGB", (cw, ch), (7, 9, 19))
+                  offset_x = (cw - copy_img.width) // 2
+                  offset_y = (ch - copy_img.height) // 2
+                  canvas.paste(copy_img, (offset_x, offset_y))
+                  return canvas
 
-    def record_screen():
-        with mss.MSS() as sct:
-            while recording:
-                pil_img = capture_window_or_screen(sct, root)
-                uniform_img = fit_to_canvas(pil_img, target_w, target_h)
-                frames_mp4.append(np.array(uniform_img))
-                time.sleep(0.12)
+              def record_screen():
+                  with mss.MSS() as sct:
+                      while recording:
+                          pil_img = capture_window_or_screen(sct, root)
+                          uniform_img = fit_to_canvas(pil_img, target_w, target_h)
+                          frames_mp4.append(np.array(uniform_img))
+                          time.sleep(0.12)
 
-    def save_screenshot(filename):
-        with mss.MSS() as sct:
-            pil_img = capture_window_or_screen(sct, root)
-            pil_img.save(os.path.join("test_artifacts", filename), format="PNG")
+              def save_screenshot(filename):
+                  with mss.MSS() as sct:
+                      pil_img = capture_window_or_screen(sct, root)
+                      pil_img.save(os.path.join("test_artifacts", filename), format="PNG")
 
-    root = tk.Tk()
-    gui = app.QuickMarkApp(root)
-    root.geometry("920x710+80+50")
-    root.lift()
-    root.attributes("-topmost", True)
-    root.update()
+              root = tk.Tk()
+              gui = app.QuickMarkApp(root)
+              root.geometry("920x710+80+50")
+              root.lift()
+              root.attributes("-topmost", True)
+              root.update()
 
-    rec_thread = threading.Thread(target=record_screen, daemon=True)
-    rec_thread.start()
+              rec_thread = threading.Thread(target=record_screen, daemon=True)
+              rec_thread.start()
 
-    def run_gui_scenario():
-        save_screenshot("01_initial_en.png")
+              def run_gui_scenario():
+                  save_screenshot("01_initial_en.png")
 
-        root.after(1100, lambda: (
-            gui.btn_lang.invoke(),
-            root.update(),
-            save_screenshot("02_switched_ru.png")
-        ))
+                  root.after(1100, lambda: (
+                      gui.btn_lang.invoke(),
+                      root.update(),
+                      save_screenshot("02_switched_ru.png")
+                  ))
 
-        def execute_rename_test():
-            gui.selected_folder = tmp_dir
-            gui.selection_mode = "folder"
-            gui.selection_lbl.configure(text=gui.t("sel_folder", folder=tmp_dir))
-            gui._run_rename_in_thread(tmp_dir)
+                  def execute_rename_test():
+                      gui.selected_folder = tmp_dir
+                      gui.selection_mode = "folder"
+                      gui.selection_lbl.configure(text=gui.t("sel_folder", folder=tmp_dir))
+                      gui._run_rename_in_thread(tmp_dir)
 
-        root.after(2300, execute_rename_test)
+                  root.after(2300, execute_rename_test)
 
-        def finish_and_verify():
-            assert os.path.exists(os.path.join(tmp_dir, "my_test_file_01.txt")), "File 1 was not renamed!"
-            assert os.path.exists(os.path.join(tmp_dir, "screenshot_final_02.png")), "File 2 was not renamed!"
-            assert os.path.exists(f3), "Clean file should remain untouched!"
-            save_screenshot("03_rename_completed.png")
-            root.after(900, root.destroy)
+                  def finish_and_verify():
+                      assert os.path.exists(os.path.join(tmp_dir, "my_test_file_01.txt")), "File 1 was not renamed!"
+                      assert os.path.exists(os.path.join(tmp_dir, "screenshot_final_02.png")), "File 2 was not renamed!"
+                      assert os.path.exists(f3), "Clean file should remain untouched!"
+                      save_screenshot("03_rename_completed.png")
+                      root.after(900, root.destroy)
 
-        root.after(4300, finish_and_verify)
+                  root.after(4300, finish_and_verify)
 
-    root.after(600, run_gui_scenario)
-    root.mainloop()
+              root.after(600, run_gui_scenario)
+              root.mainloop()
 
-    recording = False
-    rec_thread.join(timeout=2)
+              recording = False
+              rec_thread.join(timeout=2)
 
-    video_path = os.path.join("test_artifacts", "quickmark_gui_test.mp4")
-    if frames_mp4:
-        imageio.mimsave(
-            video_path,
-            frames_mp4,
-            fps=8,
-            codec="libx264",
-            macro_block_size=16,
-            quality=7
-        )
+              video_path = os.path.join("test_artifacts", "quickmark_gui_test.mp4")
+              if frames_mp4:
+                  imageio.mimsave(
+                      video_path,
+                      frames_mp4,
+                      fps=8,
+                      codec="libx264",
+                      macro_block_size=16,
+                      quality=7
+                  )
 
-    run_time = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
-    commit_sha = os.environ.get("GITHUB_SHA", "local")[:7]
-    html_report = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QuickMark — GUI Test Report ({commit_sha})</title>
-  <style>
-    body {{
-      background: #070913;
-      color: #F4F7FF;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      margin: 0;
-      padding: 32px 20px;
-    }}
-    .container {{ max-width: 980px; margin: 0 auto; }}
-    .badge {{
-      display: inline-block;
-      background: #141B36;
-      color: #A5B4FC;
-      padding: 6px 14px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 600;
-      margin-bottom: 12px;
-    }}
-    h1 {{ margin: 0 0 8px; font-size: 28px; }}
-    p.meta {{ color: #9AA6C8; margin: 0 0 28px; }}
-    .card {{
-      background: #0F1426;
-      border: 1px solid #1E294B;
-      border-radius: 14px;
-      padding: 20px;
-      margin-bottom: 24px;
-    }}
-    .card h2 {{ margin-top: 0; font-size: 18px; color: #E2E8F0; }}
-    video, img {{
-      width: 100%;
-      border-radius: 10px;
-      border: 1px solid #1E294B;
-      display: block;
-    }}
-    .links {{ margin-top: 10px; font-size: 14px; }}
-    .links a {{ color: #60A5FA; text-decoration: none; margin-right: 16px; }}
-    .links a:hover {{ text-decoration: underline; }}
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="badge">PASSED • Commit {commit_sha} • {run_time}</div>
-    <h1>QuickMark — GUI Visual Test Report</h1>
-    <p class="meta">Automated desktop UI test recording and step-by-step screenshots.</p>
+              run_time = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+              commit_sha = os.environ.get("GITHUB_SHA", "local")[:7]
+              html_report = f"""<!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+            <title>QuickMark — GUI Test Report ({commit_sha})</title>
+            <style>
+              body {{
+                background: #070913;
+                color: #F4F7FF;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                margin: 0;
+                padding: 32px 20px;
+              }}
+              .container {{ max-width: 980px; margin: 0 auto; }}
+              .badge {{
+                display: inline-block;
+                background: #141B36;
+                color: #A5B4FC;
+                padding: 6px 14px;
+                border-radius: 999px;
+                font-size: 13px;
+                font-weight: 600;
+                margin-bottom: 12px;
+              }}
+              h1 {{ margin: 0 0 8px; font-size: 28px; }}
+              p.meta {{ color: #9AA6C8; margin: 0 0 28px; }}
+              .card {{
+                background: #0F1426;
+                border: 1px solid #1E294B;
+                border-radius: 14px;
+                padding: 20px;
+                margin-bottom: 24px;
+              }}
+              .card h2 {{ margin-top: 0; font-size: 18px; color: #E2E8F0; }}
+              video, img {{
+                width: 100%;
+                border-radius: 10px;
+                border: 1px solid #1E294B;
+                display: block;
+              }}
+              .links {{ margin-top: 10px; font-size: 14px; }}
+              .links a {{ color: #60A5FA; text-decoration: none; margin-right: 16px; }}
+              .links a:hover {{ text-decoration: underline; }}
+            </style>
+          </head>
+          <body>
+            <div class="container">
+              <div class="badge">PASSED • Commit {commit_sha} • {run_time}</div>
+              <h1>QuickMark — GUI Visual Test Report</h1>
+              <p class="meta">Automated desktop UI test recording and step-by-step screenshots.</p>
 
-    <div class="card">
-      <h2>Live Screen Recording (MP4)</h2>
-      <video controls autoplay loop muted playsinline>
-        <source src="quickmark_gui_test.mp4" type="video/mp4" />
-        Your browser does not support the video tag.
-      </video>
-      <div class="links">
-        <a href="quickmark_gui_test.mp4" target="_blank">Open MP4 directly</a>
-      </div>
-    </div>
+              <div class="card">
+                <h2>Live Screen Recording (MP4)</h2>
+                <video controls autoplay loop muted playsinline>
+                  <source src="quickmark_gui_test.mp4" type="video/mp4" />
+                  Your browser does not support the video tag.
+                </video>
+                <div class="links">
+                  <a href="quickmark_gui_test.mp4" target="_blank">Open MP4 directly</a>
+                </div>
+              </div>
 
-    <div class="card">
-      <h2>Step 1: Initial Launch (English UI)</h2>
-      <img src="01_initial_en.png" alt="Step 1: Initial Launch (English UI)" />
-      <div class="links"><a href="01_initial_en.png" target="_blank">Open full-size PNG</a></div>
-    </div>
+              <div class="card">
+                <h2>Step 1: Initial Launch (English UI)</h2>
+                <img src="01_initial_en.png" alt="Step 1: Initial Launch (English UI)" />
+                <div class="links"><a href="01_initial_en.png" target="_blank">Open full-size PNG</a></div>
+              </div>
 
-    <div class="card">
-      <h2>Step 2: Language Switch (EN &rarr; RU)</h2>
-      <img src="02_switched_ru.png" alt="Step 2: Language Switch (EN to RU)" />
-      <div class="links"><a href="02_switched_ru.png" target="_blank">Open full-size PNG</a></div>
-    </div>
+              <div class="card">
+                <h2>Step 2: Language Switch (EN &rarr; RU)</h2>
+                <img src="02_switched_ru.png" alt="Step 2: Language Switch (EN to RU)" />
+                <div class="links"><a href="02_switched_ru.png" target="_blank">Open full-size PNG</a></div>
+              </div>
 
-    <div class="card">
-      <h2>Step 3: Batch Rename Completed &amp; Action Buttons</h2>
-      <img src="03_rename_completed.png" alt="Step 3: Batch Rename Completed" />
-      <div class="links"><a href="03_rename_completed.png" target="_blank">Open full-size PNG</a></div>
-    </div>
-  </div>
-</body>
-</html>
-"""
-    with open(os.path.join("test_artifacts", "index.html"), "w", encoding="utf-8") as hf:
-        hf.write(html_report)
+              <div class="card">
+                <h2>Step 3: Batch Rename Completed &amp; Action Buttons</h2>
+                <img src="03_rename_completed.png" alt="Step 3: Batch Rename Completed" />
+                <div class="links"><a href="03_rename_completed.png" target="_blank">Open full-size PNG</a></div>
+              </div>
+            </div>
+          </body>
+          </html>
+          """
+              with open(os.path.join("test_artifacts", "index.html"), "w", encoding="utf-8") as hf:
+                  hf.write(html_report)
 
-    print("ALL UNIT AND VISUAL GUI TESTS PASSED SUCCESSFULLY!")
-finally:
-    shutil.rmtree(tmp_dir, ignore_errors=True)
-'@ | python -
+              print("ALL UNIT AND VISUAL GUI TESTS PASSED SUCCESSFULLY!")
+          finally:
+              shutil.rmtree(tmp_dir, ignore_errors=True)
+          '@ | python -
 
       - name: Publish visual test report to GitHub Pages
         if: always()
@@ -272,14 +272,15 @@ finally:
           $pagesUrl = "https://$owner.github.io/$repo/"
           $branchUrl = "https://github.com/$owner/$repo/tree/gh-pages"
 
-          @"
-## QuickMark GUI Visual Test Report
-
-- **Watch Video & View Screenshots in Browser:** [$pagesUrl]($pagesUrl)
-- **Browse Raw Report Files (`mp4` / `png`) on GitHub:** [$branchUrl]($branchUrl)
-
-> *Note: If this is your first run, enable GitHub Pages once under **Settings → Pages → Source: Deploy from a branch (`gh-pages` / `/ (root)`)**.*
-"@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $summary = @(
+            "## QuickMark GUI Visual Test Report",
+            "",
+            "- **Watch Video & View Screenshots in Browser:** [$pagesUrl]($pagesUrl)",
+            "- **Browse Raw Report Files (mp4 / png) on GitHub:** [$branchUrl]($branchUrl)",
+            "",
+            "> *Note: If this is your first run, enable GitHub Pages once under **Settings -> Pages -> Source: Deploy from a branch (gh-pages / / (root))**.*"
+          )
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Upload GUI test video and screenshots archive
         if: always()
