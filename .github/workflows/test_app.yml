@@ -25,10 +25,10 @@ on:
 jobs:
   test-and-build:
     # Human-readable job name in the GitHub Actions UI
-    name: Run Unit Tests & Build Windows EXE
+    name: Run GUI Visual Tests (Inline Preview + Artifacts) & Build EXE
 
-    # Use a Windows virtual machine since the app and .exe build target
-    # Windows 11 (including tkinter and PyInstaller)
+    # Use a Windows virtual machine with an active desktop session so we can
+    # launch the real QuickMark GUI window, record video/GIF, and take screenshots
     runs-on: windows-latest
 
     # ==========================================================================
@@ -52,13 +52,15 @@ jobs:
           cache: 'pip'
 
       # ------------------------------------------------------------------------
-      # STEP 3: Upgrade pip and install project dependencies
-      # (such as PyInstaller) from requirements.txt if it exists in the root
+      # STEP 3: Install project and visual-testing dependencies
+      # - requirements.txt: project build dependencies (e.g. PyInstaller)
+      # - mss, Pillow, imageio[ffmpeg]: screen capture, GIF & MP4 video recording
       # ------------------------------------------------------------------------
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           if (Test-Path requirements.txt) { pip install -r requirements.txt }
+          pip install mss Pillow imageio imageio-ffmpeg
 
       # ------------------------------------------------------------------------
       # STEP 4: Quick Python syntax verification
@@ -69,60 +71,200 @@ jobs:
           python -m py_compile app.py
 
       # ------------------------------------------------------------------------
-      # STEP 5: Automated functional tests (headless, without opening the GUI window)
-      # Verifies core script logic inside an isolated temporary directory
+      # STEP 5: Run automated unit & live GUI tests with screen recording
+      # Launches the actual QuickMark window, interacts with buttons, takes
+      # step-by-step PNG screenshots, records MP4 + GIF, and writes an inline
+      # visual report to $GITHUB_STEP_SUMMARY so you can watch it right in GitHub!
       # ------------------------------------------------------------------------
-      - name: Run automated functional tests
+      - name: Run GUI tests with inline video/GIF & screenshots
         run: |
           python -c "
-          import os, re, tempfile, shutil, app
+          import os, re, time, base64, tempfile, shutil, threading
+          import tkinter as tk
+          import mss
+          import numpy as np
+          import imageio.v2 as imageio
+          from PIL import Image
+          import app
 
-          # TEST 1: Validate localization dictionaries (EN and RU)
-          # Ensure both languages exist and contain the exact same set of keys
-          # so switching languages in the UI never triggers a KeyError.
+          # Create folder to store test screenshots, GIF, and MP4 video recording
+          os.makedirs('test_artifacts', exist_ok=True)
+
+          # --- PART A: Unit assertions for localization, transliteration & icon ---
           assert 'en' in app.TRANSLATIONS and 'ru' in app.TRANSLATIONS, 'Missing EN or RU dictionary!'
           assert app.TRANSLATIONS['en'].keys() == app.TRANSLATIONS['ru'].keys(), 'Mismatch in translation keys!'
-
-          # TEST 2: Validate filename transliteration before uploading to Postimages
-          # Cyrillic characters and spaces must convert cleanly to Latin letters with hyphens.
           assert app.sanitize_filename('Тестовый скриншот 2026.PNG') == 'Testovyy-skrinshot-2026.png'
-          # If the filename consists solely of spaces, it should fall back to 'image'
           assert app.sanitize_filename('   ') == 'image'
 
-          # Create a temporary directory on disk that will be cleaned up after testing
           tmp_dir = tempfile.mkdtemp()
           try:
-              # TEST 3: Validate the built-in app_icon.ico generator
-              # Ensure the .ico file is created and is non-empty
               ico_file = os.path.join(tmp_dir, 'test_icon.ico')
               app.generate_quickmark_ico(ico_file)
               assert os.path.exists(ico_file) and os.path.getsize(ico_file) > 100, 'Icon generation failed!'
 
-              # TEST 4: Validate file renaming logic (replacing spaces with '_')
-              # Create two test files: one containing spaces and one already clean
+              # Create sample files with spaces in a temporary directory
               f1 = os.path.join(tmp_dir, 'my test file 01.txt')
-              f2 = os.path.join(tmp_dir, 'already_clean.txt')
-              with open(f1, 'w') as f: f.write('1')
-              with open(f2, 'w') as f: f.write('2')
+              f2 = os.path.join(tmp_dir, 'screenshot final 02.png')
+              f3 = os.path.join(tmp_dir, 'already_clean.txt')
+              for p in (f1, f2, f3):
+                  with open(p, 'w') as fp:
+                      fp.write('sample')
 
-              # Run the exact same space-to-underscore renaming logic used in the app
-              for name in os.listdir(tmp_dir):
-                  old_p = os.path.join(tmp_dir, name)
-                  if os.path.isfile(old_p) and ' ' in name:
-                      os.rename(old_p, os.path.join(tmp_dir, re.sub(r' +', '_', name)))
+              # --- PART B: Live GUI test + background MP4 & GIF screen recorder ---
+              recording = True
+              frames_mp4 = []
+              frames_gif = []
 
-              # Verify the first file was renamed and the second file remained untouched
-              assert os.path.exists(os.path.join(tmp_dir, 'my_test_file_01.txt')), 'File was not renamed!'
-              assert os.path.exists(f2), 'Clean file should remain untouched!'
+              def capture_window_or_screen(sct, root_widget):
+                  monitor = sct.monitors[1]
+                  img = sct.grab(monitor)
+                  pil_img = Image.frombytes('RGB', img.size, img.bgra, 'raw', 'BGRX')
+                  try:
+                      # Crop closely around the QuickMark window if visible on screen
+                      root_widget.update_idletasks()
+                      x = max(0, root_widget.winfo_rootx() - 16)
+                      y = max(0, root_widget.winfo_rooty() - 40)
+                      w = root_widget.winfo_width() + 32
+                      h = root_widget.winfo_height() + 56
+                      if w > 200 and h > 200:
+                          pil_img = pil_img.crop((x, y, min(pil_img.width, x + w), min(pil_img.height, y + h)))
+                  except Exception:
+                      pass
+                  return pil_img
 
-              print('ALL FUNCTIONAL TESTS PASSED SUCCESSFULLY!')
+              def record_screen():
+                  with mss.mss() as sct:
+                      while recording:
+                          pil_img = capture_window_or_screen(sct, root)
+                          w, h = pil_img.size
+                          even_img = pil_img.resize((w - (w % 2), h - (h % 2)))
+                          frames_mp4.append(np.array(even_img))
+                          # Create a compact frame for inline GitHub Summary GIF preview
+                          gif_w = 640
+                          gif_h = int(h * (gif_w / float(w)))
+                          frames_gif.append(pil_img.resize((gif_w, gif_h), Image.Resampling.LANCZOS))
+                          time.sleep(0.18)
+
+              def save_screenshot(filename):
+                  with mss.mss() as sct:
+                      pil_img = capture_window_or_screen(sct, root)
+                      pil_img.save(os.path.join('test_artifacts', filename), format='PNG')
+
+              # Launch the real QuickMark Tkinter window
+              root = tk.Tk()
+              gui = app.QuickMarkApp(root)
+              root.geometry('920x710+80+50')
+              root.lift()
+              root.attributes('-topmost', True)
+              root.update()
+
+              rec_thread = threading.Thread(target=record_screen, daemon=True)
+              rec_thread.start()
+
+              def run_gui_scenario():
+                  # Step 1: Capture initial English UI
+                  save_screenshot('01_initial_en.png')
+
+                  # Step 2: Click language toggle button (EN -> RU)
+                  root.after(1100, lambda: (
+                      gui.btn_lang.invoke(),
+                      root.update(),
+                      save_screenshot('02_switched_ru.png')
+                  ))
+
+                  # Step 3: Trigger folder renaming flow on our temporary folder
+                  def execute_rename_test():
+                      gui.selected_folder = tmp_dir
+                      gui.selection_mode = 'folder'
+                      gui.selection_lbl.configure(text=gui.t('sel_folder', folder=tmp_dir))
+                      gui._run_rename_in_thread(tmp_dir)
+
+                  root.after(2300, execute_rename_test)
+
+                  # Step 4: Verify renamed files, capture completion banner screenshot & close
+                  def finish_and_verify():
+                      assert os.path.exists(os.path.join(tmp_dir, 'my_test_file_01.txt')), 'File 1 was not renamed!'
+                      assert os.path.exists(os.path.join(tmp_dir, 'screenshot_final_02.png')), 'File 2 was not renamed!'
+                      assert os.path.exists(f3), 'Clean file should remain untouched!'
+                      save_screenshot('03_rename_completed.png')
+                      root.after(900, root.destroy)
+
+                  root.after(4300, finish_and_verify)
+
+              root.after(600, run_gui_scenario)
+              root.mainloop()
+
+              # Stop screen recording and write both MP4 and GIF files
+              recording = False
+              rec_thread.join(timeout=2)
+
+              video_path = os.path.join('test_artifacts', 'quickmark_gui_test.mp4')
+              gif_path = os.path.join('test_artifacts', 'quickmark_gui_test.gif')
+
+              if frames_mp4:
+                  imageio.mimsave(video_path, frames_mp4, fps=6, codec='libx264', quality=7)
+              if frames_gif:
+                  frames_gif[0].save(
+                      gif_path,
+                      save_all=True,
+                      append_images=frames_gif[1:],
+                      duration=220,
+                      loop=0,
+                      optimize=True
+                  )
+
+              # --- PART C: Render inline playback + screenshots right inside GitHub Summary ---
+              summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+              if summary_path:
+                  def img_to_data_uri(path, mime):
+                      with open(path, 'rb') as f:
+                          return f'data:{mime};base64,' + base64.b64encode(f.read()).decode('ascii')
+
+                  with open(summary_path, 'a', encoding='utf-8') as sf:
+                      sf.write('# QuickMark GUI Visual Test Report\n\n')
+                      sf.write('All unit assertions and live GUI interactions passed! ')
+                      sf.write('*(Full-resolution `.mp4` and `.png` files are also downloadable in **Artifacts** below.)*\n\n')
+
+                      if os.path.exists(gif_path):
+                          sf.write('## Live Test Recording (Screen Replay)\n\n')
+                          sf.write(f'![QuickMark Live Test Replay]({img_to_data_uri(gif_path, \"image/gif\")})\n\n')
+
+                      sf.write('## Step-by-Step Screenshots\n\n')
+                      steps_info = [
+                          ('01_initial_en.png', 'Step 1: Initial Launch (English UI)'),
+                          ('02_switched_ru.png', 'Step 2: Language Switch (EN -> RU)'),
+                          ('03_rename_completed.png', 'Step 3: Batch Rename Completed & Action Buttons')
+                      ]
+                      for fname, caption in steps_info:
+                          fpath = os.path.join('test_artifacts', fname)
+                          if os.path.exists(fpath):
+                              # Resize screenshot slightly for clean inline rendering
+                              im = Image.open(fpath)
+                              im.thumbnail((680, 680))
+                              thumb_path = os.path.join('test_artifacts', 'thumb_' + fname)
+                              im.save(thumb_path, format='PNG', optimize=True)
+                              sf.write(f'### {caption}\n\n')
+                              sf.write(f'![{caption}]({img_to_data_uri(thumb_path, \"image/png\")})\n\n')
+
+              print('ALL UNIT AND VISUAL GUI TESTS PASSED SUCCESSFULLY!')
           finally:
-              # Remove the temporary directory along with all test files
               shutil.rmtree(tmp_dir, ignore_errors=True)
           "
 
       # ------------------------------------------------------------------------
-      # STEP 6: Test building the standalone QuickMark.exe via PyInstaller
+      # STEP 6: Upload test video (.mp4), GIF, and step screenshots (.png)
+      # Note: if: always() ensures files are uploaded even if a test fails!
+      # ------------------------------------------------------------------------
+      - name: Upload GUI test video and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuickMark-Test-Video-and-Screenshots
+          path: test_artifacts/
+          retention-days: 14
+
+      # ------------------------------------------------------------------------
+      # STEP 7: Test building the standalone QuickMark.exe via PyInstaller
       # Verifies that the project compiles cleanly into a single .exe with an embedded icon
       # ------------------------------------------------------------------------
       - name: Generate icon and test PyInstaller build
@@ -132,9 +274,7 @@ jobs:
           if (-Not (Test-Path "dist\QuickMark.exe")) { throw "QuickMark.exe was not created!" }
 
       # ------------------------------------------------------------------------
-      # STEP 7: Upload the compiled QuickMark.exe as a GitHub Actions artifact
-      # After a successful run, you can download the ready-to-use .exe directly
-      # from the workflow run page under "Actions" (Artifacts section). Retained for 14 days.
+      # STEP 8: Upload the compiled QuickMark.exe as a GitHub Actions artifact
       # ------------------------------------------------------------------------
       - name: Upload built QuickMark.exe artifact
         uses: actions/upload-artifact@v4
