@@ -7,7 +7,7 @@ The interface supports instant switching between **English** (default) and **Rus
 ---
 
 <p align="center">
-  <img src="./demo.gif" alt="Демонстрация работы QuickMark" width="700" />
+  <img src="/demo.gif" alt="Демонстрация работы QuickMark" width="700" />
 </p>
 
 ---
