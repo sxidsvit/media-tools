@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuickMark — GUI Test Report (445fdb2)</title>
+  <style>
+    body {
+      background: #070913;
+      color: #F4F7FF;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 32px 20px;
+    }
+    .container { max-width: 980px; margin: 0 auto; }
+    .badge {
+      display: inline-block;
+      background: #141B36;
+      color: #A5B4FC;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    p.meta { color: #9AA6C8; margin: 0 0 28px; }
+    .card {
+      background: #0F1426;
+      border: 1px solid #1E294B;
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 24px;
+    }
+    .card h2 { margin-top: 0; font-size: 18px; color: #E2E8F0; }
+    video, img {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid #1E294B;
+      display: block;
+    }
+    .links { margin-top: 10px; font-size: 14px; }
+    .links a { color: #60A5FA; text-decoration: none; margin-right: 16px; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="badge">PASSED • Commit 445fdb2 • 2026-12-07 21:29:31 UTC</div>
+    <h1>QuickMark — GUI Visual Test Report</h1>
+    <p class="meta">Automated desktop UI test recording and step-by-step screenshots.</p>
+
+    <div class="card">
+      <h2>Live Screen Recording (MP4)</h2>
+      <video controls autoplay loop muted playsinline>
+        <source src="quickmark_gui_test.mp4" type="video/mp4" />
+        Your browser does not support the video tag.
+      </video>
+      <div class="links">
+        <a href="quickmark_gui_test.mp4" target="_blank">Open MP4 directly</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Step 1: Initial Launch (English UI)</h2>
+      <img src="01_initial_en.png" alt="Step 1: Initial Launch (English UI)" />
+      <div class="links"><a href="01_initial_en.png" target="_blank">Open full-size PNG</a></div>
+    </div>
+
+    <div class="card">
+      <h2>Step 2: Language Switch (EN &rarr; RU)</h2>
+      <img src="02_switched_ru.png" alt="Step 2: Language Switch (EN to RU)" />
+      <div class="links"><a href="02_switched_ru.png" target="_blank">Open full-size PNG</a></div>
+    </div>
+
+    <div class="card">
+      <h2>Step 3: Batch Rename Completed &amp; Action Buttons</h2>
+      <img src="03_rename_completed.png" alt="Step 3: Batch Rename Completed" />
+      <div class="links"><a href="03_rename_completed.png" target="_blank">Open full-size PNG</a></div>
+    </div>
+  </div>
+</body>
+</html>
